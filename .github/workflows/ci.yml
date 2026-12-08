@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install edid-decode
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y edid-decode
+
+      - name: Run unit tests and edid-decode verification
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Check shell scripts and dry-run paths
+        run: |
+          bash -n install.sh uninstall.sh systemd/sunshine-vdisp-sleep
+          bash install.sh --dry-run --connector DP-1 --pci 0000:01:00.0
+          bash uninstall.sh --dry-run

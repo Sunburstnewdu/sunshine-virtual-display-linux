@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# 系统进入睡眠/休眠前清理虚拟接口，避免唤醒时残留假显示器
+case "${1:-}" in
+  pre)
+    if [ -S /run/sunshine-vdisp/ctl.sock ] && [ -x /usr/local/bin/sunshine-vdisp-ctl ]; then
+      /usr/local/bin/sunshine-vdisp-ctl disconnect --daemon-only || true
+    fi
+    ;;
+esac

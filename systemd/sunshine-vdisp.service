@@ -1,0 +1,25 @@
+[Unit]
+Description=Sunshine On-Demand Virtual Display Daemon (debugfs EDID)
+After=systemd-udev-settle.service
+Before=shutdown.target
+
+[Service]
+Type=notify
+NotifyAccess=main
+Environment=PYTHONSAFEPATH=1
+Environment=PYTHONPATH=/usr/local/lib/sunshine-vdisp
+ExecStart=/usr/bin/python3 -m sunshine_vdisp.daemon --config /etc/sunshine-vdisp.conf
+Restart=on-failure
+RestartSec=2s
+RuntimeDirectory=sunshine-vdisp
+RuntimeDirectoryMode=0755
+
+# 最小权限加固：保留写 /sys/kernel/debug/dri 与读取 /proc/<pid>/stat 的能力
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/sys/kernel/debug/dri /run/sunshine-vdisp
+
+[Install]
+WantedBy=multi-user.target

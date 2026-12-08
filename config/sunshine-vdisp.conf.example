@@ -1,0 +1,19 @@
+# sunshine-vdisp 配置文件（/etc/sunshine-vdisp.conf）
+
+# 目标空闲 DRM 接口名（可用 `sunshine-vdisp-ctl probe` 查看）
+CONNECTOR=DP-1
+
+# 可选：指定显卡 PCI 地址（多张显卡存在同名接口时建议填写）
+# PCI_ADDR=0000:01:00.0
+
+# 有权读写 Unix Socket 的用户组（默认设为安装时的普通用户主组，无需 sudoers）
+# SOCKET_GROUP=wheel
+
+# Unix Socket 路径（默认由 systemd RuntimeDirectory 创建）
+SOCKET_PATH=/run/sunshine-vdisp/ctl.sock
+
+# 注入到 EDID 内的显示器名称（最多 13 个 ASCII 字符）
+MONITOR_NAME=SunshineVDisp
+
+# 安全保护：默认禁止覆盖已插真实物理显示器的接口；仅在确认安全时改 true
+ALLOW_OVERRIDE=false
