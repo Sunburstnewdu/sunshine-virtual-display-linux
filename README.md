@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 On-demand virtual display manager for Linux Wayland and [Sunshine](https://github.com/LizardByte/Sunshine), built with pure Python 3 standard library and the Linux kernel's native DRM `debugfs` interface.
 
-When a stream starts, `sunshine-vdisp` computes a CVT-RBv2 timing and generates a matching EDID 1.4 / DisplayID 1.3 binary for the client's requested resolution and refresh rate (tested up to `2944x1840@120` and `3200x1440@120`), injects it into an unused GPU connector, and unplugs it cleanly when streaming ends, crashes, or the system suspends.
+When a stream starts, `sunshine-vdisp` computes a CVT-RBv2 timing and generates a matching EDID 1.4 / DisplayID 2.0 binary for the client's requested resolution and refresh rate (tested up to `2944x1840@120` and `3200x1440@120`), injects it into an unused GPU connector, and unplugs it cleanly when streaming ends, crashes, or the system suspends.
 
 ## Why this approach
 
@@ -12,7 +12,7 @@ When a stream starts, `sunshine-vdisp` computes a CVT-RBv2 timing and generates 
 |---|---|---|---|
 | Kernel cmdline (`drm.edid_firmware` + `video=...:e`) | No (virtual output stays active at boot & DM) | No (fixed static binary baked into initramfs) | No |
 | Out-of-tree DKMS VKMS | Yes | Often limited by 128-byte Base EDID (655.35 MHz cap) or card renumbering | Yes |
-| **`sunshine-vdisp` (`debugfs` + DisplayID 1.3)** | **Yes (unplugged until stream starts)** | **Yes (dynamically upgrades to 256-byte DisplayID 1.3)** | **No** |
+| **`sunshine-vdisp` (`debugfs` + DisplayID 2.0)** | **Yes (unplugged until stream starts)** | **Yes (dynamically upgrades to 256-byte DisplayID 2.0)** | **No** |
 
 ## Compatibility
 
@@ -36,7 +36,7 @@ flowchart LR
     Moonlight["Moonlight Client (width/height/fps)"] -->|stream start| Sunshine["Sunshine (User Session)"]
     Sunshine -->|"prep-cmd: sunshine-vdisp-ctl"| Ctl["sunshine-vdisp-ctl"]
     Ctl -->|"JSON over /run/sunshine-vdisp/ctl.sock (no sudo)"| Daemon["sunshine-vdisp.service (root)"]
-    Daemon -->|"CVT-RBv2 + EDID 1.4 / DisplayID 1.3"| Dbg["/sys/kernel/debug/dri/pci/connector/"]
+    Daemon -->|"CVT-RBv2 + EDID 1.4 / DisplayID 2.0"| Dbg["/sys/kernel/debug/dri/pci/connector/"]
     Ctl -->|"niri msg outputs / output ... on or off"| Comp["niri Compositor"]
     Sleep["systemd-sleep / SIGTERM / Watchdog"] -->|crash or suspend| Daemon
 ```
@@ -51,17 +51,17 @@ sequenceDiagram
     participant N as niri
 
     S->>C: connect --mode exclusive
-    C->>D: inject EDID + force=on + trigger_hotplug
+    C->>D: inject EDID, force=on, trigger_hotplug
     D-->>C: injected
-    C->>N: wait_for_output + enable DP-1
-    N-->>C: DP-1 active (logical != null)
+    C->>N: wait for output and enable DP-1
+    N-->>C: DP-1 active (logical output ready)
     C->>N: output eDP-1 off
-    Note over S,N: Stream runs; watchdog + daemon monitor Sunshine PID
+    Note over S,N: Stream runs, watchdog and daemon monitor Sunshine PID
 
-    S->>C: disconnect (or watchdog/daemon triggers on crash)
-    C->>N: output eDP-1 on + wait until ready
+    S->>C: disconnect (or watchdog / daemon triggers on crash)
+    C->>N: output eDP-1 on and wait until ready
     N-->>C: eDP-1 active
-    C->>D: edid_override=reset + force=unspecified + trigger_hotplug
+    C->>D: edid_override=reset, force=unspecified, trigger_hotplug
     D-->>C: DP-1 unplugged
 ```
 
@@ -159,7 +159,7 @@ WAYLAND_DISPLAY=wayland-1 NIRI_SOCKET="$(ls "$XDG_RUNTIME_DIR"/niri.*.sock | hea
 
 ## Testing & Extending
 
-Run unit tests (uses `edid-decode --check` if installed to validate 128-byte EDID 1.4 and 256-byte DisplayID 1.3 binaries across 6 desktop/tablet/phone modes):
+Run unit tests (uses `edid-decode --check` if installed to validate 128-byte EDID 1.4 and 256-byte DisplayID 2.0 binaries across 7 desktop/tablet/phone modes):
 
 ```bash
 python3 -m unittest discover -s tests -v

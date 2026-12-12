@@ -1,4 +1,4 @@
-"""CVT-RBv2、EDID 1.4 与 DisplayID 1.3 单元测试（含真实 edid-decode --check 校验）。"""
+"""CVT-RBv2、EDID 1.4 与 DisplayID 2.0 单元测试（含真实 edid-decode --check 校验）。"""
 
 from __future__ import annotations
 
@@ -34,9 +34,10 @@ class TestEdidGeneration(unittest.TestCase):
         self.assertEqual(sum(raw[128:256]) % 256, 0)
         self.assertEqual(raw[126], 1)
         self.assertEqual(raw[128], 0x70)
-        self.assertEqual(raw[129], 0x13)
-        # DisplayID section checksum (ext[1..42] + ext[43] = 0 mod 256)
-        self.assertEqual(sum(raw[129:172]) % 256, 0)
+        self.assertEqual(raw[129], 0x20)
+        section_len = raw[130]
+        # DisplayID section checksum: ext[1 .. 5 + section_len] sums to 0 mod 256
+        self.assertEqual(sum(raw[129 : 128 + 5 + section_len + 1]) % 256, 0)
 
     def test_validation_rejects_out_of_range(self) -> None:
         with self.assertRaises(ValueError):
@@ -48,6 +49,7 @@ class TestEdidGeneration(unittest.TestCase):
     def test_edid_decode_check_zero_warnings_and_failures(self) -> None:
         cases = [
             (2944, 1840, 120.0, 256),
+            (3200, 1440, 120.0, 256),
             (1920, 1080, 60.0, 128),
             (2560, 1600, 120.0, 256),
             (3840, 2160, 120.0, 256),

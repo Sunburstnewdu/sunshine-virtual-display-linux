@@ -4,7 +4,7 @@
 
 面向 Linux Wayland 与 [Sunshine](https://github.com/LizardByte/Sunshine) 的**按需虚拟副屏**管理工具，使用纯 Python 3 标准库实现，零外部运行时依赖，直接调用 Linux 内核原生 DRM `debugfs` 接口。
 
-串流开始时，`sunshine-vdisp` 按客户端请求的分辨率与刷新率实时计算 CVT-RBv2 时序并生成合规 EDID 1.4 / DisplayID 1.3 二进制（实测支持 `2944x1840@120`、`3200x1440@120` 等高像素时钟模式），注入到空闲显卡接口；串流结束、Sunshine 异常退出或系统睡眠时自动拔除并恢复物理屏幕。
+串流开始时，`sunshine-vdisp` 按客户端请求的分辨率与刷新率实时计算 CVT-RBv2 时序并生成合规 EDID 1.4 / DisplayID 2.0 二进制（实测支持 `2944x1840@120`、`3200x1440@120` 等高像素时钟模式），注入到空闲显卡接口；串流结束、Sunshine 异常退出或系统睡眠时自动拔除并恢复物理屏幕。
 
 ## 方案对比
 
@@ -12,7 +12,7 @@
 |---|---|---|---|
 | 内核启动参数（`drm.edid_firmware` + `video=...:e`） | 否（开机与登录阶段常亮） | 否（固定静态文件打进 initramfs） | 否 |
 | 第三方 DKMS VKMS 模块 | 是 | 常受限于 128B Base EDID（655.35 MHz 上限）或重排 `card0` | 是 |
-| **`sunshine-vdisp`（`debugfs` + DisplayID 1.3）** | **是（未串流时处于拔出状态）** | **是（超限自动生成 256B DisplayID 1.3）** | **否** |
+| **`sunshine-vdisp`（`debugfs` + DisplayID 2.0）** | **是（未串流时处于拔出状态）** | **是（超限自动生成 256B DisplayID 2.0）** | **否** |
 
 ## 兼容性矩阵
 
@@ -36,7 +36,7 @@ flowchart LR
     Moonlight["Moonlight 客户端 (width/height/fps)"] -->|发起串流| Sunshine["Sunshine (用户会话)"]
     Sunshine -->|"prep-cmd: sunshine-vdisp-ctl"| Ctl["sunshine-vdisp-ctl"]
     Ctl -->|"Unix Socket JSON (免 sudo)"| Daemon["sunshine-vdisp.service (root)"]
-    Daemon -->|"CVT-RBv2 + EDID 1.4 / DisplayID 1.3"| Dbg["/sys/kernel/debug/dri/pci/connector/"]
+    Daemon -->|"CVT-RBv2 + EDID 1.4 / DisplayID 2.0"| Dbg["/sys/kernel/debug/dri/pci/connector/"]
     Ctl -->|"niri msg outputs / output ... on or off"| Comp["niri 合成器"]
     Sleep["systemd-sleep / SIGTERM / 看门狗"] -->|崩溃或睡眠| Daemon
 ```
@@ -51,17 +51,17 @@ sequenceDiagram
     participant N as niri
 
     S->>C: connect --mode exclusive
-    C->>D: 写 edid_override + force=on + trigger_hotplug
+    C->>D: 写 edid_override, force=on, trigger_hotplug
     D-->>C: 注入完成
     C->>N: 等待出现并激活 DP-1
     N-->>C: DP-1 就绪 (logical 非空)
     C->>N: output eDP-1 off
-    Note over S,N: 串流进行中；看门狗与守护进程同时监视 Sunshine PID
+    Note over S,N: 串流进行中，看门狗与守护进程同时监视 Sunshine PID
 
-    S->>C: disconnect（或异常崩溃由看门狗/守护进程触发）
+    S->>C: disconnect（或异常崩溃由看门狗 / 守护进程触发）
     C->>N: output eDP-1 on 并等待就绪
     N-->>C: eDP-1 恢复渲染
-    C->>D: edid_override=reset + force=unspecified + trigger_hotplug
+    C->>D: edid_override=reset, force=unspecified, trigger_hotplug
     D-->>C: DP-1 已拔除
 ```
 
@@ -159,7 +159,7 @@ WAYLAND_DISPLAY=wayland-1 NIRI_SOCKET="$(ls "$XDG_RUNTIME_DIR"/niri.*.sock | hea
 
 ## 测试与扩展
 
-运行全套单元测试（如已安装 `edid-decode`，会自动校验 6 组桌面/平板/手机分辨率生成结果的合规性）：
+运行全套单元测试（如已安装 `edid-decode`，会自动校验 7 组桌面/平板/手机分辨率生成结果的合规性）：
 
 ```bash
 python3 -m unittest discover -s tests -v

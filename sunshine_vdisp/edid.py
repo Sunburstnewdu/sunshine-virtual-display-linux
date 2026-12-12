@@ -1,4 +1,4 @@
-"""纯标准库 CVT-RBv2 时序计算与 EDID 1.4 / DisplayID 1.3 生成器。"""
+"""纯标准库 CVT-RBv2 时序计算与 EDID 1.4 / DisplayID 2.0 生成器。"""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ MAX_HEIGHT = 4320
 MIN_FPS = 24.0
 MAX_FPS = 360.0
 
-# DisplayID 1.3 Type I DTD 纵横比编码（与常见标准比例匹配，其余使用 Undefined=8）
+# DisplayID Type VII DTD 纵横比编码（与常见标准比例匹配，其余使用 Undefined=8）
 _ASPECT_RATIOS: tuple[tuple[float, int], ...] = (
     (1.0 / 1.0, 0),
     (5.0 / 4.0, 1),
@@ -101,7 +101,7 @@ def calc_cvt_rb2(width: int, height: int, fps: float) -> Timing:
     h_total = width + h_blank
     v_total = height + vbi_lines
 
-    # Base DTD 与 DisplayID Type I DTD 的像素时钟分辨率均为 10 kHz
+    # Base DTD 的像素时钟分辨率为 10 kHz（DisplayID 2.0 Type VII 支持 1 kHz，统一按 10 kHz 对齐）
     pixel_clock_khz = max(10, round((h_total * v_total * fps) / 10_000.0) * 10)
 
     return Timing(
@@ -306,25 +306,56 @@ def build_base_block(
     return _edid_checksum(b)
 
 
-def build_displayid_extension(timing: Timing, preferred: bool = True) -> bytes:
-    """生成 128 字节 DisplayID 1.3 扩展块（含 Display Parameters 块与 Type I DTD 块）。"""
-    pclk_10khz = timing.pixel_clock_khz // 10
-    if not (1 <= pclk_10khz <= 0x1000000):
-        raise ValueError(f"像素时钟超出 DisplayID Type I 范围: {timing.pixel_clock_khz} kHz")
+def _pack_displayid2_xy(x: float, y: float) -> bytes:
+    """将 CIE 1931 色度坐标编码为 DisplayID 2.0 的 12-bit 双通道紧凑格式（3 字节）。"""
+    xi = max(0, min(4095, round(x * 4096.0)))
+    yi = max(0, min(4095, round(y * 4096.0)))
+    return bytes((xi & 0xFF, ((xi >> 8) & 0x0F) | ((yi & 0x0F) << 4), (yi >> 4) & 0xFF))
 
+
+def build_displayid_extension(
+    timing: Timing,
+    preferred: bool = True,
+    monitor_name: str = "SunshineVDisp",
+) -> bytes:
+    """生成 128 字节 DisplayID 2.0 扩展块（含 Product ID、Display Parameters、Interface Features 与 Type VII DTD）。"""
+    if not (1 <= timing.pixel_clock_khz <= 0x1000000):
+        raise ValueError(f"像素时钟超出 DisplayID Type VII 范围: {timing.pixel_clock_khz} kHz")
+
+    clean_name = "".join(ch if 32 <= ord(ch) <= 126 else " " for ch in monitor_name)[:13]
+    name_bytes = clean_name.encode("ascii") or b"SunshineVDisp"
+
+    # 1) Product Identification Data Block (0x20)：使用标准 VESA OUI (3A-02-92)，兼容新旧版本 edid-decode
+    pid_payload = (
+        b"\x3a\x02\x92"
+        + struct.pack("<HI", 0x0001, 0)
+        + bytes((1, 26, len(name_bytes)))  # Week 1, Year 2026 (2000 + 26)
+        + name_bytes
+    )
+    pid_blk = bytes((0x20, 0x00, len(pid_payload))) + pid_payload
+
+    # 2) Display Parameters Data Block (0x21)：29 字节载荷，尺寸与 Base EDID 严格一致（0.1 mm 单位）
     h_cm, v_cm = _calc_physical_size_cm(timing.h_active, timing.v_active)
-    dp = bytearray(15)
-    dp[0] = 0x01  # Display Parameters Data Block
-    dp[1] = 0x00  # Revision 0
-    dp[2] = 12    # Payload length
+    dp = bytearray(3 + 29)
+    dp[0] = 0x21
+    dp[1] = 0x00
+    dp[2] = 29
     struct.pack_into("<HHHH", dp, 3, h_cm * 100, v_cm * 100, timing.h_active, timing.v_active)
-    dp[11] = 0x00  # Feature flags
-    dp[12] = 120   # Gamma 2.20 ((gamma - 1.0) * 100)
-    dp[13] = max(0, min(255, round((timing.h_active / timing.v_active - 1.0) * 100.0)))
-    dp[14] = 0x77  # 8 bpc native & overall
+    dp[11] = 0x08  # Guidance luminance, CIE 1931
+    dp[12:15] = _pack_displayid2_xy(0.640, 0.330)
+    dp[15:18] = _pack_displayid2_xy(0.300, 0.600)
+    dp[18:21] = _pack_displayid2_xy(0.150, 0.060)
+    dp[21:24] = _pack_displayid2_xy(0.3127, 0.3290)
+    struct.pack_into("<eee", dp, 24, 300.0, 300.0, 0.1)
+    dp[30] = 0x01  # Native color depth: 8 bpc
+    dp[31] = 120   # Native Gamma EOTF: 2.20
 
+    # 3) Display Interface Features Data Block (0x26)：9 字节载荷，RGB 8 bpc + sRGB
+    dif_blk = bytes((0x26, 0x00, 9, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00))
+
+    # 4) Video Timing Modes Type VII - Detailed Timings Data Block (0x22)：像素时钟精度为 1 kHz
     dtd = bytearray(20)
-    raw_pc = pclk_10khz - 1
+    raw_pc = timing.pixel_clock_khz - 1
     dtd[0] = raw_pc & 0xFF
     dtd[1] = (raw_pc >> 8) & 0xFF
     dtd[2] = (raw_pc >> 16) & 0xFF
@@ -337,21 +368,19 @@ def build_displayid_extension(timing: Timing, preferred: bool = True) -> bytes:
     struct.pack_into("<H", dtd, 14, timing.v_blank - 1)
     struct.pack_into("<H", dtd, 16, (timing.v_front - 1) | (0x8000 if timing.v_sync_pos else 0))
     struct.pack_into("<H", dtd, 18, timing.v_sync - 1)
+    dtd_blk = bytes((0x22, 0x00, 20)) + bytes(dtd)
 
+    blocks = pid_blk + bytes(dp) + dif_blk + dtd_blk
     ext = bytearray(128)
-    ext[0] = 0x70  # DisplayID Tag
-    ext[1] = 0x13  # Version 1.3
-    ext[2] = 38    # Section payload bytes (Display Parameters 15B + Type I DTD 23B)
-    ext[3] = 0x03  # Standalone display device
+    ext[0] = 0x70  # DisplayID Extension Block Tag
+    ext[1] = 0x20  # DisplayID Version 2.0
+    ext[2] = len(blocks)
+    ext[3] = 0x04  # Primary Use Case: Desktop productivity display
     ext[4] = 0x00  # Extension count
-    ext[5:20] = dp
-    ext[20] = 0x03  # Data Block Tag: Video Timing Modes Type I
-    ext[21] = 0x01  # Revision 1
-    ext[22] = 20    # Payload length
-    ext[23:43] = dtd
+    ext[5 : 5 + len(blocks)] = blocks
 
-    # DisplayID section checksum：覆盖 ext[1..42]
-    ext[43] = (256 - (sum(ext[1:43]) % 256)) % 256
+    chk_idx = 5 + len(blocks)
+    ext[chk_idx] = (256 - (sum(ext[1:chk_idx]) % 256)) % 256
     return _edid_checksum(ext)
 
 
@@ -362,7 +391,7 @@ def generate_edid(
     monitor_name: str = "SunshineVDisp",
     serial: str = "SVDISP-0001",
 ) -> tuple[bytes, Timing]:
-    """根据目标分辨率与刷新率动态生成合法 EDID（128B 或 256B DisplayID 1.3）。"""
+    """根据目标分辨率与刷新率动态生成合法 EDID（128B EDID 1.4 或 256B DisplayID 2.0）。"""
     target = calc_cvt_rb2(width, height, fps)
     if fits_base_dtd(target):
         base = build_base_block(
@@ -374,7 +403,7 @@ def generate_edid(
         )
         return base, target
 
-    # 超过 655.35 MHz 或 Base DTD 字段范围时，Base 块放安全 60 Hz 兜底时序，真实目标放入 DisplayID 1.3
+    # 超过 655.35 MHz 或 Base DTD 字段范围时，Base 块放安全 60 Hz 兜底时序，真实目标放入 DisplayID 2.0
     if width <= 4095 and height <= 4095:
         fallback = calc_cvt_rb2(width, height, 60.0)
         if not fits_base_dtd(fallback):
@@ -389,5 +418,5 @@ def generate_edid(
         monitor_name=monitor_name,
         serial=serial,
     )
-    ext = build_displayid_extension(target, preferred=True)
+    ext = build_displayid_extension(target, preferred=True, monitor_name=monitor_name)
     return base + ext, target
