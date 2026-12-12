@@ -85,8 +85,8 @@ sudo ls -l /sys/kernel/debug/dri/<pci>/<conn>/
 Clone the repository and preview every destination path without touching your system:
 
 ```bash
-git clone https://github.com/Sunburstnewdu/sunshine-vdisp.git
-cd sunshine-vdisp
+git clone https://github.com/Sunburstnewdu/sunshine-virtual-display-linux.git
+cd sunshine-virtual-display-linux
 bash install.sh --dry-run --connector DP-1 --pci 0000:01:00.0
 ```
 

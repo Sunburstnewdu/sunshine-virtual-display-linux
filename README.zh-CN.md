@@ -85,8 +85,8 @@ sudo ls -l /sys/kernel/debug/dri/<pci>/<conn>/
 克隆仓库并先预览安装操作（不改动系统）：
 
 ```bash
-git clone https://github.com/Sunburstnewdu/sunshine-vdisp.git
-cd sunshine-vdisp
+git clone https://github.com/Sunburstnewdu/sunshine-virtual-display-linux.git
+cd sunshine-virtual-display-linux
 bash install.sh --dry-run --connector DP-1 --pci 0000:01:00.0
 ```
 
